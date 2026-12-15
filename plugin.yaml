@@ -1,0 +1,16 @@
+name: call-back
+label: Call back
+version: "0.1.0"
+description: >
+  Say or send a fixed message back to the conversation it was asked in, after a delay given to the
+  second ("call me back in 90 seconds", "remind me in 5 minutes to take the bread out"). No
+  scheduler tick and no model run when it fires: on a Supernova intercom phone line it rings the
+  phone, on a speaker it's announced, on Telegram and the like it's a message. Pending call-backs
+  are saved, so a gateway restart doesn't lose them.
+author: Jesse
+provides_tools:
+  - call_back
+  - call_back_list
+  - call_back_cancel
+provides_hooks: []
+requires_env: []
