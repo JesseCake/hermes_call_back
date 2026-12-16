@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import re
 from typing import Any
 
 from . import store
@@ -21,9 +22,9 @@ SPOKEN_CUES = {"call_back": "Setting that up."}
 _CALL_BACK = {
     "name": "call_back",
     "description": (
-        "Say or send a message back to the user in THIS conversation after a delay, to the second: "
-        "\"call me back in a minute\", \"remind me in 10 minutes to take the bread out\", \"tell me in "
-        "30 seconds\". On a phone line it rings the phone, on a speaker it's announced, in a chat it's "
+        "Say or send a message back to the user in THIS conversation after a delay or at a time, to "
+        "the second: \"call me back in a minute\", \"remind me in 10 minutes to take the bread out\", "
+        "\"ring me at 7:30\". Give either seconds or at. On a phone line it rings the phone, on a speaker it's announced, in a chat it's "
         "a message. The message is delivered exactly as written, with no thinking at the time, so "
         "write the complete words to say then, e.g. \"Hi Jesse, here's the call back you asked for.\" "
         f"Up to {store.MAX_DELAY_S // 3600} hours ahead. For anything that has to look something up "
@@ -33,10 +34,13 @@ _CALL_BACK = {
         "properties": {
             "seconds": {"type": "integer", "minimum": 1, "maximum": store.MAX_DELAY_S,
                         "description": "How long from now, in seconds: 30, 90, 600 (10 minutes), 3600 (an hour)."},
+            "at": {"type": "string",
+                   "description": "Instead of seconds: the clock time, e.g. \"7:30 pm\", \"19:30\", \"7 am\", "
+                                  "\"6:45:30 pm\". The next time it comes round, within 24 hours."},
             "message": {"type": "string",
                         "description": "The exact words to say or send then, written to the user."},
         },
-        "required": ["seconds", "message"],
+        "required": ["message"],
     },
 }
 
@@ -78,13 +82,40 @@ def _chat() -> tuple[str, str]:
     return get_session_env("HERMES_SESSION_PLATFORM", ""), get_session_env("HERMES_SESSION_CHAT_ID", "")
 
 
-def _when(ts: float) -> str:
-    """"6:52:10 pm" (with the day when it isn't today), in Hermes' time zone."""
+def _tz():
     try:
         from hermes_time import now
-        tz = now().tzinfo
+        return now().tzinfo
     except Exception:
-        tz = None
+        return None
+
+
+_CLOCK = re.compile(r"^(\d{1,2})(?:[:.](\d{2}))?(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?$", re.I)
+
+
+def seconds_until(at: str, now: datetime.datetime) -> float:
+    """Seconds from ``now`` to the next time the clock reads ``at`` ("7:30 pm", "19:30", "7 am")."""
+    m = _CLOCK.match(at.strip().replace("noon", "12 pm").replace("midnight", "12 am"))
+    if not m:
+        raise ValueError(at)
+    hour, minute, second = int(m[1]), int(m[2] or 0), int(m[3] or 0)
+    if m[4]:
+        if not 1 <= hour <= 12:
+            raise ValueError(at)
+        hour = hour % 12 + (12 if m[4][0].lower() == "p" else 0)
+    elif m[2] is None:
+        raise ValueError(at)  # "7" alone: am or pm?
+    if hour > 23 or minute > 59 or second > 59:
+        raise ValueError(at)
+    target = now.replace(hour=hour, minute=minute, second=second, microsecond=0)
+    if target <= now:
+        target += datetime.timedelta(days=1)
+    return (target - now).total_seconds()
+
+
+def _when(ts: float) -> str:
+    """"6:52:10 pm" (with the day when it isn't today), in Hermes' time zone."""
+    tz = _tz()
     at = datetime.datetime.fromtimestamp(ts, tz)
     today = datetime.datetime.now(tz).date()
     hour = at.hour % 12 or 12
@@ -102,10 +133,19 @@ def call_back(params: dict | None = None, **_: Any) -> str:
     if not platform or not chat_id or platform in ("cli", "local", "cron"):
         return _err("A call-back needs a conversation to come back to (a speaker, phone line or chat); "
                     "this one has none.")
-    try:
-        seconds = int(params.get("seconds"))
-    except (TypeError, ValueError):
-        return _err("seconds must be a whole number of seconds from now.")
+    at = str(params.get("at") or "").strip()
+    if at and params.get("seconds") not in (None, ""):
+        return _err("Give either seconds or at, not both.")
+    if at:
+        try:
+            seconds = round(seconds_until(at, datetime.datetime.now(_tz()).astimezone()))
+        except ValueError:
+            return _err("at must be a clock time like \"7:30 pm\", \"19:30\" or \"7 am\".")
+    else:
+        try:
+            seconds = int(params.get("seconds"))
+        except (TypeError, ValueError):
+            return _err("Give seconds (a whole number of seconds from now) or at (a clock time).")
     if not 1 <= seconds <= store.MAX_DELAY_S:
         return _err(f"seconds must be between 1 and {store.MAX_DELAY_S}; further ahead, use a cron job.")
     message = str(params.get("message") or "").strip()

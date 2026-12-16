@@ -115,6 +115,8 @@ def test_tool_sets_lists_and_cancels(chat):
 @pytest.mark.parametrize("params", [
     {"seconds": 0, "message": "x"}, {"seconds": store.MAX_DELAY_S + 1, "message": "x"},
     {"seconds": "soon", "message": "x"}, {"seconds": 30, "message": "  "},
+    {"message": "x"}, {"at": "7", "message": "x"}, {"at": "13 pm", "message": "x"},
+    {"at": "25:00", "message": "x"}, {"at": "7:30", "seconds": 30, "message": "x"},
 ])
 def test_tool_refuses_bad_arguments(chat, params):
     assert not json.loads(plugin.call_back(params))["success"]
@@ -123,3 +125,19 @@ def test_tool_refuses_bad_arguments(chat, params):
 def test_tool_needs_a_conversation(chat, monkeypatch):
     monkeypatch.setattr(plugin, "_chat", lambda: ("cli", "local"))
     assert not json.loads(plugin.call_back({"seconds": 30, "message": "x"}))["success"]
+
+
+@pytest.mark.parametrize("at, expected", [
+    ("7:30 pm", 30 * 60), ("19:30", 30 * 60), ("7:30:15 p.m.", 30 * 60 + 15), ("8 pm", 3600),
+    ("7:00 pm", 0 + 24 * 3600), ("6:59 pm", 24 * 3600 - 60), ("7 am", 12 * 3600), ("noon", 17 * 3600),
+    ("midnight", 5 * 3600), ("12:30 am", 5 * 3600 + 1800),
+])
+def test_clock_times(at, expected):
+    import datetime
+    now = datetime.datetime(2026, 12, 16, 19, 0, 0)
+    assert plugin.seconds_until(at, now) == expected
+
+
+def test_tool_takes_a_clock_time(chat):
+    out = json.loads(plugin.call_back({"at": "11:59 pm", "message": "Bed time."}))
+    assert out["success"] and out["message"] == "Bed time."

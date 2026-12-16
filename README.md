@@ -1,6 +1,6 @@
 # Call back for Hermes
 
-"Call me back in 90 seconds." "Remind me in ten minutes to take the bread out." A
+"Call me back in 90 seconds." "Remind me in ten minutes to take the bread out." "Ring me at 7:30." A
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) plugin that says or sends a fixed
 message back to the conversation it was asked in, at that second.
 
@@ -50,7 +50,7 @@ If you've trimmed an agent's tools, turn the toolset on for the platforms you us
 
 | Tool | Does |
 | --- | --- |
-| `call_back` | `seconds` from now (1 to 86,400) and the exact `message` to deliver then |
+| `call_back` | `seconds` from now (1 to 86,400), or `at` a clock time (`7:30 pm`, `19:30`, `7 am`: the next time it comes round), and the exact `message` to deliver then |
 | `call_back_list` | The call-backs waiting in this conversation |
 | `call_back_cancel` | `which`: `next` (default), `latest`, `all`, or an id from the list |
 
